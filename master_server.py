@@ -4,7 +4,9 @@ import pickle
 
 MASTER_PORT = 5000
 STORAGE_NODES = [("172.20.10.2", 6001), ("172.20.10.2", 6002), ("172.20.10.2", 6003)]
-file_map = {}  # filename -> list of [(node1_ip, node1_port), (node2_ip, node2_port), chunk_name]
+
+file_map = {}       # filename -> [(node1, node2, chunk_name)...]
+client_files = {}   # client_ip -> [filename1, filename2, ...]
 
 def handle_client(conn, addr):
     print(f"[Master] Connected: {addr}")
@@ -16,18 +18,21 @@ def handle_client(conn, addr):
             msg = pickle.loads(data)
             action = msg.get("action")
 
+            # ========== UPLOAD ==========
             if action == "UPLOAD":
                 filename = msg["filename"]
                 chunks = msg["chunks"]
                 assigned_nodes = []
                 for i, _ in enumerate(chunks):
-                    # Choose two nodes per chunk for replication
                     node1 = STORAGE_NODES[i % len(STORAGE_NODES)]
                     node2 = STORAGE_NODES[(i + 1) % len(STORAGE_NODES)]
                     assigned_nodes.append([(node1[0], node1[1]), (node2[0], node2[1]), f"{filename}_part{i}"])
+
                 file_map[filename] = assigned_nodes
+                client_files.setdefault(addr[0], []).append(filename)
                 conn.sendall(pickle.dumps({"status": "OK", "nodes": assigned_nodes}))
 
+            # ========== DOWNLOAD ==========
             elif action == "DOWNLOAD":
                 filename = msg["filename"]
                 if filename in file_map:
@@ -35,6 +40,7 @@ def handle_client(conn, addr):
                 else:
                     conn.sendall(pickle.dumps({"status": "NOT_FOUND"}))
 
+            # ========== DELETE ==========
             elif action == "DELETE":
                 filename = msg["filename"]
                 if filename in file_map:
@@ -48,14 +54,22 @@ def handle_client(conn, addr):
                             except:
                                 pass
                     del file_map[filename]
+                    if addr[0] in client_files and filename in client_files[addr[0]]:
+                        client_files[addr[0]].remove(filename)
                     conn.sendall(pickle.dumps({"status": "DELETED"}))
                 else:
                     conn.sendall(pickle.dumps({"status": "NOT_FOUND"}))
+
+            # ========== LIST ==========
+            elif action == "LIST":
+                user_files = client_files.get(addr[0], [])
+                conn.sendall(pickle.dumps({"status": "OK", "files": user_files}))
 
     except Exception as e:
         print(f"[Master] Error: {e}")
     finally:
         conn.close()
+        print(f"[Master] Disconnected: {addr}")
 
 def start_master():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:

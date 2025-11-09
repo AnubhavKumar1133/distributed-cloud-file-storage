@@ -42,7 +42,6 @@ def download_file(filename):
     nodes = resp["nodes"]
     chunks = []
     for ((ip1, port1), (ip2, port2), chunk_name) in nodes:
-        # Try first replica
         chunk_data = None
         for (ip, port) in [(ip1, port1), (ip2, port2)]:
             try:
@@ -75,9 +74,22 @@ def delete_file(filename):
     else:
         print("❌ File not found.")
 
+def list_files():
+    resp = send_to_master({"action": "LIST"})
+    if resp["status"] == "OK":
+        files = resp["files"]
+        if files:
+            print("\n📂 Files you’ve uploaded:")
+            for f in files:
+                print(" -", f)
+        else:
+            print("\n📂 You haven’t uploaded any files yet.")
+    else:
+        print("❌ Failed to retrieve file list.")
+
 if __name__ == "__main__":
     while True:
-        print("\nOptions: [1] Upload  [2] Download  [3] Delete  [0] Exit")
+        print("\nOptions: [1] Upload  [2] Download  [3] Delete  [4] List  [0] Exit")
         choice = input("Enter choice: ").strip()
         if choice == "1":
             fname = input("Enter filename to upload: ").strip()
@@ -88,6 +100,8 @@ if __name__ == "__main__":
         elif choice == "3":
             fname = input("Enter filename to delete: ").strip()
             delete_file(fname)
+        elif choice == "4":
+            list_files()
         elif choice == "0":
             print("👋 Exiting client...")
             break
